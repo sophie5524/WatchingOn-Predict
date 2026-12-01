@@ -1,0 +1,109 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { api, auth, fmt } from '../api'
+import MetricChart from '../components/MetricChart'
+import { Msg, TopBar } from '../components/ui'
+import { ThemeToggle } from './Main'
+
+// P-02 마이페이지
+export default function My() {
+  const nav = useNavigate()
+  const [list, setList] = useState([])
+  const [tab, setTab] = useState(null)          // 'report' | 'error'
+  const [selId, setSelId] = useState(null)
+  const [res, setRes] = useState(null)
+  const [model, setModel] = useState(null)
+  const [custom, setCustom] = useState(false)
+  const [pending, setPending] = useState(null)  // 드래그로 고른 구간
+  const [msg, setMsg] = useState(null)
+
+  useEffect(() => { api('/api/detections').then(setList); api('/api/model').then(setModel) }, [])
+  const load = async (id) => { setSelId(id); setRes(await api(`/api/detections/${id}/result`)); setPending(null); setMsg(null) }
+  const openTab = (t) => { setTab(tab === t ? null : t); setSelId(null); setRes(null); setCustom(false) }
+
+  const addErr = async () => {
+    await api(`/api/detections/${selId}/errors`, { method: 'POST', body: pending })
+    setMsg({ text: '선택한 구간을 오류로 등록했습니다. AI 기준 보정에 사용됩니다.' }); load(selId)
+  }
+  const delErr = async (id) => {
+    await api(`/api/errors/${id}`, { method: 'DELETE' })
+    setMsg({ text: '오류에서 제외했습니다. AI 기준 보정에 사용됩니다.' }); load(selId)
+  }
+  const exportCsv = async () => {
+    const r = await fetch(`/api/detections/${selId}/export.csv`, { headers: { Authorization: `Bearer ${auth.token}` } })
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `detection_${selId}.csv`; a.click()
+  }
+
+  const Picker = () => (
+    <div className="dropdown">
+      {!list.length ? <div className="muted">저장된 탐지 결과가 없습니다</div> : (
+        <ul className="list">
+          {list.map((d) => (
+            <li key={d.id} className={selId === d.id ? 'on' : ''} onClick={() => load(d.id)}>
+              <span>{d.name}</span><span className="muted">{d.device} · {fmt(d.started_at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="page">
+      <TopBar title="마이페이지" back="/main" right={<><span className="muted">{auth.email}</span><ThemeToggle /></>} />
+      {model && (
+        <div className="card">
+          <h3>내 AI 기준</h3>
+          {model.personal
+            ? <div className="row"><span className="pill ok">개인 모델 v{model.version}</span><span className="muted">학습 {model.train_hours}시간 · 마지막 학습 {fmt(model.trained_at)}</span></div>
+            : <div className="row"><span className="pill off">기본 모델</span><span className="muted">정상 구간 {model.train_hours} / {model.need_hours}시간 쌓이면 내 PC에 맞춘 개인 모델로 전환됩니다</span></div>}
+        </div>
+      )}
+      <div className="grid4">
+        <button className={'btn big ' + (tab === 'report' ? '' : 'ghost')} onClick={() => openTab('report')}>📝 시스템분석리포트</button>
+        <button className={'btn big ' + (tab === 'error' ? '' : 'ghost')} onClick={() => openTab('error')}>⚠️ 오류분석</button>
+        <button className="btn big ghost" onClick={() => nav('/agent')}>🔌 에이전트 연결</button>
+      </div>
+
+      {tab && <div className="card" style={{ marginTop: 16 }}>
+        <h3>{tab === 'report' ? '시스템분석리포트' : '오류분석'} — 탐지 결과 선택</h3>
+        <Picker />
+        {res && tab === 'report' && (
+          <div style={{ marginTop: 16 }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>{res.detection.name}</h3><span className="pill">작성 방식: {res.report_method}</span>
+            </div>
+            <pre className="report" style={{ marginTop: 10 }}>{res.report || '리포트가 없습니다'}</pre>
+            <div className="muted" style={{ marginTop: 8 }}>리포트는 탐지 종료 한 달 후 삭제됩니다.</div>
+          </div>
+        )}
+        {res && tab === 'error' && (
+          <div style={{ marginTop: 16 }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>{res.detection.name}</h3>
+              <div className="row">
+                <button className="btn ghost sm" onClick={exportCsv}>CSV 내보내기</button>
+                <button className={'btn sm ' + (custom ? '' : 'ghost')} onClick={() => { setCustom(!custom); setPending(null) }}>{custom ? '커스텀 끝내기' : '오류 커스텀'}</button>
+              </div>
+            </div>
+            {res.series_kind === 'minute' && <div className="muted">10초 원본은 7일이 지나 삭제되어 1분 요약으로 표시합니다.</div>}
+            {custom && <div className="msg">그래프에서 드래그로 구간을 선택한 뒤 [오류선택]을 누르세요. 아래 목록에서 [삭제]로 오류를 제외할 수 있습니다.</div>}
+            <MetricChart points={res.points} errors={res.errors} selectable={custom} onSelect={(s, e) => setPending({ start: s, end: e })} />
+            {custom && pending && <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn sm" onClick={addErr}>오류선택</button></div>}
+            {!res.errors.length ? <div className="code" style={{ fontSize: 22 }}>clear</div> : (
+              <table className="procs" style={{ marginTop: 10 }}>
+                <thead><tr><th>구간</th><th>유형</th><th>출처</th>{custom && <th />}</tr></thead>
+                <tbody>{res.errors.map((e) => (
+                  <tr key={e.id}><td>{fmt(e.start)} ~ {fmt(e.end, false)}</td><td>{e.type || '-'}</td>
+                    <td><span className={'pill ' + (e.source === '사용자등록' ? '' : 'red')}>{e.source}</span></td>
+                    {custom && <td><button className="btn danger sm" onClick={() => delErr(e.id)}>삭제</button></td>}</tr>
+                ))}</tbody>
+              </table>
+            )}
+            <Msg m={msg} />
+          </div>
+        )}
+      </div>}
+    </div>
+  )
+}

@@ -13,6 +13,9 @@ export default defineConfig({
   host: '0.0.0.0',
   port: 8080,
   strictPort: true,
-  allowedHosts: ['front-production-81813213.up.railway.app']
+  allowedHosts: [
+    'front-production-81813213.up.railway.app',
+    'front-production-acd6da68.up.railway.app'
+  ]
 }
 })

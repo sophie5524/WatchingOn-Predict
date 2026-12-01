@@ -24,7 +24,7 @@ import psutil
 import requests
 
 APP = "WatchingOnPredict"
-DEFAULT_SERVER = "https://YOUR-APP.up.railway.app"     # ← 배포 주소로 바꾼 뒤 빌드
+DEFAULT_SERVER = "https://back-production-c59ef9c6.up.railway.app"     # ← 배포 주소로 바꾼 뒤 빌드
 INTERVAL = 10
 MAX_BUFFER = 360
 TOP_N = 5

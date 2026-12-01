@@ -10,9 +10,9 @@ export default defineConfig({
     }
   },
   preview: {
-    host: '0.0.0.0',
-    port: Number(process.env.PORT) || 4173,
-    strictPort: true,
-    allowedHosts: ['front-production-81813213.up.railway.app']
-  }
+  host: '0.0.0.0',
+  port: 8080,
+  strictPort: true,
+  allowedHosts: ['front-production-81813213.up.railway.app']
+}
 })

@@ -14,8 +14,10 @@ const LINES = [
  */
 export default function MetricChart({ points, errors = [], selectable = false, onSelect, height = 300, showNet = true }) {
   const [sel, setSel] = useState(null)
-  const data = points.map((p) => ({
-    ...p, t: new Date(p.ts).getTime(),
+  const uniq = new Map()
+  points.forEach((p) => uniq.set(new Date(p.ts).getTime(), p))
+  const data = [...uniq.entries()].sort((a, b) => a[0] - b[0]).map(([t, p]) => ({
+    ...p, t,
     net: p.sent + p.recv,
   }))
   const maxNet = Math.max(1, ...data.map((d) => d.net))

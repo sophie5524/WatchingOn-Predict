@@ -113,7 +113,6 @@ export default function My() {
         </ul>
       )}
     </div>
-  )
 
   return (
     <div className="page">

@@ -20,7 +20,6 @@ const LINES = [
   { key: 'disk', name: '디스크 %', color: 'var(--c-disk)' },
 ]
 
-/** 시스템 상태 그래프 */
 export default function MetricChart({
   points,
   errors = [],
@@ -31,14 +30,11 @@ export default function MetricChart({
 }) {
   const [sel, setSel] = useState(null)
 
-  // 시간 기준 중복 제거 및 오름차순 정렬
   const uniq = new Map()
 
   points.forEach((p) => {
     const t = new Date(p.ts).getTime()
-    if (Number.isFinite(t)) {
-      uniq.set(t, p)
-    }
+    if (Number.isFinite(t)) uniq.set(t, p)
   })
 
   const data = [...uniq.entries()]
@@ -75,10 +71,7 @@ export default function MetricChart({
 
   if (!data.length) {
     return (
-      <div
-        className="muted"
-        style={{ padding: 30, textAlign: 'center' }}
-      >
+      <div className="muted" style={{ padding: 30, textAlign: 'center' }}>
         아직 데이터가 없습니다
       </div>
     )
@@ -92,12 +85,7 @@ export default function MetricChart({
           onMouseDown={down}
           onMouseMove={move}
           onMouseUp={up}
-          margin={{
-            top: 8,
-            right: 16,
-            left: 8,
-            bottom: 0
-          }}
+          margin={{ top: 8, right: 16, left: -10, bottom: 0 }}
         >
           <CartesianGrid
             stroke="var(--line)"
@@ -108,10 +96,10 @@ export default function MetricChart({
             dataKey="t"
             type="number"
             scale="time"
-            domain={[
-              (min) => min - 5000,
-              'dataMax'
-            ]}
+            domain={([min, max]) => {
+              const padding = Math.max((max - min) * 0.03, 1000)
+              return [min - padding, max + padding]
+            }}
             tickFormatter={(t) =>
               fmt(new Date(t).toISOString(), false).slice(0, 5)
             }
@@ -147,11 +135,7 @@ export default function MetricChart({
               key={e.id ?? e.start}
               x1={new Date(e.start).getTime()}
               x2={new Date(e.end).getTime()}
-              fill={
-                e.source === '사용자등록'
-                  ? '#f59e0b'
-                  : '#ef4444'
-              }
+              fill={e.source === '사용자등록' ? '#f59e0b' : '#ef4444'}
               fillOpacity={0.15}
               ifOverflow="extendDomain"
             />
@@ -208,17 +192,13 @@ export default function MetricChart({
       </ResponsiveContainer>
 
       {selectable && sel && sel.a !== sel.b && (
-        <div
-          className="row"
-          style={{ justifyContent: 'flex-end' }}
-        >
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
           <span className="muted">
             {fmt(new Date(Math.min(sel.a, sel.b)).toISOString(), false)}
             {' ~ '}
             {fmt(new Date(Math.max(sel.a, sel.b)).toISOString(), false)}
             {' 선택됨'}
           </span>
-
           <button
             className="btn ghost sm"
             onClick={() => setSel(null)}
@@ -231,7 +211,6 @@ export default function MetricChart({
   )
 }
 
-/** 대표오류 패턴용 미니 그래프 */
 export function PatternChart({
   values,
   color = 'var(--c-risk)',
@@ -245,25 +224,10 @@ export function PatternChart({
         data={data}
         margin={{ top: 6, right: 6, left: -28, bottom: 0 }}
       >
-        <CartesianGrid
-          stroke="var(--line)"
-          strokeDasharray="3 3"
-        />
-
+        <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" />
         <XAxis dataKey="i" hide />
-
-        <YAxis
-          domain={[0, 100]}
-          fontSize={11}
-          stroke="var(--muted)"
-        />
-
-        <ReferenceLine
-          y={90}
-          stroke="var(--c-risk)"
-          strokeDasharray="4 4"
-        />
-
+        <YAxis domain={[0, 100]} fontSize={11} stroke="var(--muted)" />
+        <ReferenceLine y={90} stroke="var(--c-risk)" strokeDasharray="4 4" />
         <Line
           dataKey="v"
           stroke={color}

@@ -91,7 +91,7 @@ def series(db: Session, det: Detection, since: datetime | None = None, limit: in
     if since:
         q = q.filter(Measurement.ts > since)
     rows = q.order_by(Measurement.ts.desc()).limit(limit).all()[::-1]
-    if rows:
+    if rows or since:
         return "raw", [{"ts": r.ts.isoformat() + "Z", "cpu": r.cpu, "mem": r.mem, "disk": r.disk,
                         "sent": r.sent_bps, "recv": r.recv_bps, "risk": r.risk} for r in rows]
     mins = db.query(MeasurementMinute).filter_by(detection_id=det.id).order_by(MeasurementMinute.ts).all()

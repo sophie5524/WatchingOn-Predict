@@ -45,8 +45,13 @@ export default function Detect() {
         const r = await api(`/api/detections/${det.id}/live${q}`)
         if (stop) return
         if (r.points.length) {
-          lastTs.current = r.points[r.points.length - 1].ts
-          setPoints((p) => [...p, ...r.points].slice(-360))           // 화면에는 최근 1시간
+          setPoints((p) => {
+            const m = new Map(p.map((x) => [x.ts, x]))
+            r.points.forEach((x) => m.set(x.ts, x))
+            const merged = [...m.values()].sort((a, b) => new Date(a.ts) - new Date(b.ts))
+            lastTs.current = merged[merged.length - 1].ts
+            return merged.slice(-360)
+          })
         }
         setLive(r)
         if (r.status !== '진행중') {                                   // 서버에서 자동 종료된 경우

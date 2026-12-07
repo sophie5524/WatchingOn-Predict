@@ -39,20 +39,12 @@ export default function Detect() {
   useEffect(() => {
     if (!det) return
     let stop = false
+      // 변경 후
     const tick = async () => {
       try {
-        const q = lastTs.current ? `?since=${encodeURIComponent(lastTs.current)}` : ''
-        const r = await api(`/api/detections/${det.id}/live${q}`)
+        const r = await api(`/api/detections/${det.id}/live`)     // since 없이 최근 360개를 매번 받아 교체
         if (stop) return
-        if (r.points.length) {
-          setPoints((p) => {
-            const m = new Map(p.map((x) => [x.ts, x]))
-            r.points.forEach((x) => m.set(x.ts, x))
-            const merged = [...m.values()].sort((a, b) => new Date(a.ts) - new Date(b.ts))
-            lastTs.current = merged[merged.length - 1].ts
-            return merged.slice(-360)
-          })
-        }
+        setPoints(r.points)
         setLive(r)
         if (r.status !== '진행중') {                                   // 서버에서 자동 종료된 경우
           setDet(null); setResult(await api(`/api/detections/${det.id}/result`))

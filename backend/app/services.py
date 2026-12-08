@@ -62,7 +62,7 @@ def _network_early_alert(
         mad = float(np.median(np.abs(baseline - median)))
 
         threshold = max(
-            512 * 1024,       # 최소 기준 512KB/s
+            512 * 1024,
             median * 5,
             median + 6 * mad
         )
@@ -140,7 +140,6 @@ def ingest(db: Session, dev: Device, samples: list[dict]) -> dict:
             )
         )
 
-        # 기존 AI 분석을 위한 최근 데이터
         recent = (
             db.query(Measurement)
             .filter(
@@ -170,7 +169,7 @@ def ingest(db: Session, dev: Device, samples: list[dict]) -> dict:
                 (m.contrib or []) + ["네트워크"]
             ))
 
-        # 상위 프로세스: 1분에 1번 또는 위험도 70 이상일 때 저장
+        # 상위 프로세스 저장
         last_proc = (
             db.query(Measurement.ts)
             .filter(
@@ -256,15 +255,11 @@ def rollup(
 
         row.cpu_avg = float(np.mean([r.cpu for r in rs]))
         row.cpu_max = max(r.cpu for r in rs)
-
         row.mem_avg = float(np.mean([r.mem for r in rs]))
         row.mem_max = max(r.mem for r in rs)
-
         row.disk_avg = float(np.mean([r.disk for r in rs]))
-
         row.sent_avg = float(np.mean([r.sent_bps for r in rs]))
         row.recv_avg = float(np.mean([r.recv_bps for r in rs]))
-
         row.risk_max = max(risks) if risks else None
         row.n = len(rs)
 
@@ -359,10 +354,7 @@ def _classify(
 # ---------------- 오류 구간 생성 ----------------
 
 def build_intervals(db: Session, det: Detection):
-    """
-    위험도 70 이상인 연속 구간을 AI 오류로 분류
-    60초 이내 끊김은 이어 붙임
-    """
+    """위험도 70 이상인 연속 구간을 AI 오류로 분류"""
 
     db.query(ErrorInterval).filter_by(
         detection_id=det.id,
@@ -458,7 +450,6 @@ def make_report(
     else:
         def stat(k):
             v = [getattr(r, k) for r in rows]
-
             return (
                 f"평균 {np.mean(v):.1f}% "
                 f"· 최대 {max(v):.1f}%"
@@ -468,11 +459,9 @@ def make_report(
             f"■ 탐지 기간: {_fmt(det.started_at)} ~ "
             f"{_fmt(det.ended_at or rows[-1].ts)} (KST), "
             f"측정 {len(rows)}건",
-
             f"■ CPU {stat('cpu')}",
             f"■ 메모리 {stat('mem')}",
             f"■ 디스크 {stat('disk')}",
-
             f"■ 네트워크 평균 송신 "
             f"{np.mean([r.sent_bps for r in rows]) / 1024:.1f}KB/s "
             f"· 수신 "
@@ -661,7 +650,6 @@ def train_personal(
                 )
             )
 
-    # 모든 정상 학습 가능 데이터 기준으로 시간 재계산
     pm.train_hours = round(
         total_normal_samples * config.INTERVAL_SEC / 3600,
         2
@@ -671,6 +659,18 @@ def train_personal(
         np.vstack(mats)
         if mats
         else np.empty((0, 18))
+    )
+
+    # 개인 모델 학습 조건 로그
+    print(
+        f"[PERSONAL TRAIN CHECK] "
+        f"user_id={user_id}, "
+        f"hours={pm.train_hours}, "
+        f"normal_samples={total_normal_samples}, "
+        f"windows={len(X)}, "
+        f"required_hours={config.PERSONAL_MIN_HOURS}, "
+        f"required_windows=200, "
+        f"eligible={pm.train_hours >= config.PERSONAL_MIN_HOURS and len(X) >= 200}"
     )
 
     if (
@@ -694,6 +694,13 @@ def train_personal(
 
         pm.trained_at = datetime.utcnow()
         pm.active = True
+
+        print(
+            f"[PERSONAL TRAIN SUCCESS] "
+            f"user_id={user_id}, "
+            f"version={pm.version}, "
+            f"windows={len(X)}"
+        )
 
     db.add(pm)
     db.commit()
@@ -766,7 +773,6 @@ def housekeeping(db: Session):
         else:
             rollup(db, det)
 
-    # 결과 확인 없이 창을 닫은 경우 자동 저장
     for det in db.query(Detection).filter_by(
         status="결과확인중"
     ).all():
@@ -787,13 +793,11 @@ def housekeeping(db: Session):
                 new_detection=det
             )
 
-    # 10초 원본: 7일 지나면 삭제
     db.query(Measurement).filter(
         Measurement.ts
         < now - timedelta(days=config.RAW_RETENTION_DAYS)
     ).delete(synchronize_session=False)
 
-    # 탐지·결과·리포트: 종료 한 달 후 삭제
     for det in db.query(Detection).filter(
         Detection.ended_at
         < now - timedelta(days=config.RETENTION_DAYS)

@@ -567,23 +567,31 @@ def finish(
 
 # ---------------- 개인 모델 ----------------
 
+
 def train_personal(
     db: Session,
     user_id: int,
     new_detection: Detection | None = None
 ):
-    pm = db.query(PersonalModel).filter_by(
-        user_id=user_id
-    ).first()
+    pm = (
+        db.query(PersonalModel)
+        .filter_by(user_id=user_id)
+        .first()
+    )
 
     if not pm:
         pm = PersonalModel(user_id=user_id)
 
+    # 결과확인중 상태도 학습 대상으로 포함
     dets = (
         db.query(Detection)
         .filter(
             Detection.user_id == user_id,
-            Detection.status.in_(["저장됨", "자동저장됨"])
+            Detection.status.in_([
+                "저장됨",
+                "자동저장됨",
+                "결과확인중",
+            ])
         )
         .all()
     )
@@ -618,7 +626,9 @@ def train_personal(
             .all()
         )
 
-        normal = []
+        # 정상 데이터 구간을 연속된 묶음으로 분리
+        normal_segments = []
+        current_segment = []
 
         for r in rows:
             in_active_error = any(
@@ -626,32 +636,60 @@ def train_personal(
                 for e in active_errors
             )
 
-            if in_active_error:
-                continue
-
             in_cleared_error = any(
                 e.start <= r.ts <= e.end
                 for e in cleared_ai_errors
             )
 
-            if (
-                r.risk is None
-                or r.risk < config.RISK_ALERT
-                or in_cleared_error
-            ):
-                normal.append(r)
-
-        total_normal_samples += len(normal)
-
-        if len(normal) >= config.WINDOW:
-            mats.append(
-                ai.windows_from_matrix(
-                    ai.to_matrix(normal)
+            is_normal = (
+                not in_active_error
+                and (
+                    r.risk is None
+                    or r.risk < config.RISK_ALERT
+                    or in_cleared_error
                 )
             )
 
+            if not is_normal:
+                if current_segment:
+                    normal_segments.append(current_segment)
+                    current_segment = []
+                continue
+
+            # 측정 간격이 크게 벌어지면 별도 구간으로 분리
+            if current_segment:
+                gap = (
+                    r.ts - current_segment[-1].ts
+                ).total_seconds()
+
+                if gap > max(
+                    30,
+                    config.INTERVAL_SEC * 2.5
+                ):
+                    normal_segments.append(current_segment)
+                    current_segment = []
+
+            current_segment.append(r)
+
+        if current_segment:
+            normal_segments.append(current_segment)
+
+        for segment in normal_segments:
+            total_normal_samples += len(segment)
+
+            if len(segment) >= config.WINDOW:
+                windows = ai.windows_from_matrix(
+                    ai.to_matrix(segment)
+                )
+
+                if windows is not None and len(windows) > 0:
+                    mats.append(windows)
+
+    # 학습시간은 DB의 정상 측정 데이터로 재계산
     pm.train_hours = round(
-        total_normal_samples * config.INTERVAL_SEC / 3600,
+        total_normal_samples
+        * config.INTERVAL_SEC
+        / 3600,
         2
     )
 
@@ -660,6 +698,69 @@ def train_personal(
         if mats
         else np.empty((0, 18))
     )
+
+    eligible = (
+        pm.train_hours >= config.PERSONAL_MIN_HOURS
+        and len(X) >= 200
+    )
+
+    print(
+        f"[PERSONAL TRAIN CHECK] "
+        f"user_id={user_id}, "
+        f"detections={len(dets)}, "
+        f"hours={pm.train_hours}, "
+        f"normal_samples={total_normal_samples}, "
+        f"windows={len(X)}, "
+        f"required_hours={config.PERSONAL_MIN_HOURS}, "
+        f"required_windows=200, "
+        f"eligible={eligible}",
+        flush=True
+    )
+
+    if eligible:
+        try:
+            next_version = (pm.version or 0) + 1
+
+            b = ai.train_bundle(X)
+
+            model_path = ai.save_bundle(
+                b,
+                user_id,
+                next_version
+            )
+
+            pm.version = next_version
+            pm.model_path = model_path
+            pm.normal_dist = [
+                round(v, 4)
+                for v in b.dist[::50]
+            ]
+            pm.trained_at = datetime.utcnow()
+            pm.active = True
+
+            print(
+                f"[PERSONAL TRAIN SUCCESS] "
+                f"user_id={user_id}, "
+                f"version={pm.version}, "
+                f"windows={len(X)}",
+                flush=True
+            )
+
+        except Exception as exc:
+            print(
+                f"[PERSONAL TRAIN FAILED] "
+                f"user_id={user_id}, "
+                f"error={type(exc).__name__}: {exc}",
+                flush=True
+            )
+            raise
+
+    db.add(pm)
+    db.commit()
+    db.refresh(pm)
+
+    return pm
+
 
     # 개인 모델 학습 조건 로그
     print(

@@ -75,6 +75,10 @@ def del_error(
     services.make_report(db, d)
 
     # 수정된 정상 데이터 기준으로 개인 모델 재학습
+
     services.train_personal(db, user.id)
 
+    print("[TRAIN CALL] after train_personal", flush=True)
+
     return {"message": "오류에서 제외되었으며 개인 모델에 반영되었습니다"}
+    print("[TRAIN CALL] before train_personal", flush=True)
